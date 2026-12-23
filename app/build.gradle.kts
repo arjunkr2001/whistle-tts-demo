@@ -6,11 +6,11 @@ plugins {
 }
 
 android {
-    namespace = "com.example.whistledemo"
+    namespace = "com.arjunkr.whistledemo"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.example.whistledemo"
+        applicationId = "com.arjunkr.whistledemo"
         minSdk = 26
         targetSdk = 34
         versionCode = 1

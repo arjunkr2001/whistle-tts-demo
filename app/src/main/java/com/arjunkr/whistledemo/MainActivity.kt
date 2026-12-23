@@ -1,4 +1,4 @@
-package com.example.whistledemo
+package com.arjunkr.whistledemo
 
 import android.Manifest
 import android.content.pm.PackageManager
