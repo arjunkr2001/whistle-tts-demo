@@ -13,17 +13,26 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
-import com.cactus.*
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
-import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
+    companion object {
+        init {
+            System.loadLibrary("whistle_jni")
+        }
+    }
+
+    private external fun nativeLoad(data: ByteArray): Int
+    private external fun nativeLastError(): String
+    private external fun nativeTranscribe(pcm: FloatArray): String
+
     private var isRecording = false
     private var recorder: AudioRecord? = null
     private var audioStream = ByteArrayOutputStream()
-    private var modelHandle: Long = 0L
     private lateinit var tts: TextToSpeech
     private lateinit var statusText: TextView
     private lateinit var btn: Button
@@ -47,20 +56,15 @@ class MainActivity : AppCompatActivity() {
 
         Thread {
             try {
-                val modelFile = File(filesDir, "whistle.cact")
-                if (!modelFile.exists() || modelFile.length() < 1_000_000L) {
-                    assets.open("whistle.cact").use { input ->
-                        modelFile.outputStream().use { output -> input.copyTo(output) }
-                    }
-                }
-                modelHandle = cactusInit(modelFile.absolutePath, null, false)
+                val modelBytes = assets.open("whistle.cact").use { it.readBytes() }
+                val loadedMask = nativeLoad(modelBytes)
                 runOnUiThread {
-                    if (modelHandle != 0L) {
+                    if (loadedMask > 0) {
                         btn.text = "Start Listening"
                         btn.isEnabled = true
                         statusText.text = "Tap button & speak"
                     } else {
-                        statusText.text = "Failed to load whistle.cact"
+                        statusText.text = "Load failed (${modelBytes.size}B): ${nativeLastError()}"
                     }
                 }
             } catch (e: Exception) {
@@ -101,10 +105,18 @@ class MainActivity : AppCompatActivity() {
         btn.text = "Transcribing..."
         btn.isEnabled = false
 
-        val pcmData = audioStream.toByteArray()
+        val pcmBytes = audioStream.toByteArray()
         Thread {
-            val json = cactusTranscribe(modelHandle, null, null, null, null, pcmData)
-            val spoken = JSONObject(json).optString("text", "(No speech detected)").trim()
+            val shortBuf = ByteBuffer.wrap(pcmBytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+            val floatPcm = FloatArray(shortBuf.remaining()) { shortBuf.get() / 32768.0f }
+
+            val rawResult = nativeTranscribe(floatPcm).trim()
+            val spoken = if (rawResult.startsWith("{")) {
+                JSONObject(rawResult).optString("text", rawResult).trim()
+            } else {
+                rawResult
+            }.ifEmpty { "(No speech detected)" }
+
             runOnUiThread {
                 statusText.text = spoken
                 btn.text = "Start Listening"
@@ -115,7 +127,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        if (modelHandle != 0L) cactusDestroy(modelHandle)
         tts.shutdown()
         super.onDestroy()
     }
