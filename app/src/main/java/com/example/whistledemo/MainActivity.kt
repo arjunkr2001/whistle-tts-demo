@@ -40,6 +40,19 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // Add this as the VERY FIRST line inside onCreate(), right after super.onCreate(savedInstanceState):
+Thread.setDefaultUncaughtExceptionHandler { _, throwable ->
+    val errorText = android.util.Log.getStackTraceString(throwable)
+    runOnUiThread {
+        setContentView(TextView(this).apply {
+            text = errorText
+            textSize = 12f
+            setPadding(32, 32, 32, 32)
+        })
+    }
+}
+
+        
         btn = Button(this).apply { text = "Loading Whistle..."; isEnabled = false }
         statusText = TextView(this).apply { text = "Initializing model..."; textSize = 20f; setPadding(0, 40, 0, 0) }
         val layout = LinearLayout(this).apply {
