@@ -13,8 +13,16 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
-import com.cactus.*
-import org.json.JSONObject
+import com.cactus.CactusContextInitializer
+import com.cactus.CactusInitParams
+import com.cactus.CactusSTT
+import com.cactus.CactusTranscriptionParams
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Locale
@@ -23,7 +31,8 @@ class MainActivity : AppCompatActivity() {
     private var isRecording = false
     private var recorder: AudioRecord? = null
     private var audioStream = ByteArrayOutputStream()
-    private var modelHandle: Long = 0L
+    private val stt = CactusSTT()
+    private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var tts: TextToSpeech
     private lateinit var statusText: TextView
     private lateinit var btn: Button
@@ -45,21 +54,25 @@ class MainActivity : AppCompatActivity() {
         ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 1)
         tts = TextToSpeech(this) { if (it == TextToSpeech.SUCCESS) tts.language = Locale.US }
 
-        Thread {
-            CactusContextInitializer.initialize(this)
-            val modelFile = File(filesDir, "whistle.cact")
-            if (!modelFile.exists()) {
-                assets.open("whistle.cact").use { input ->
-                    modelFile.outputStream().use { output -> input.copyTo(output) }
+        activityScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    CactusContextInitializer.initialize(this@MainActivity)
+                    val modelFile = File(filesDir, "whistle.cact")
+                    if (!modelFile.exists()) {
+                        assets.open("whistle.cact").use { input ->
+                            modelFile.outputStream().use { output -> input.copyTo(output) }
+                        }
+                    }
+                    stt.initializeModel(CactusInitParams(model = modelFile.absolutePath))
                 }
-            }
-            modelHandle = cactusInit(modelFile.absolutePath, null, false)
-            runOnUiThread {
                 btn.text = "Start Listening"
                 btn.isEnabled = true
                 statusText.text = "Tap button & speak"
+            } catch (e: Exception) {
+                statusText.text = "Init failed: ${e.message}"
             }
-        }.start()
+        }
 
         btn.setOnClickListener {
             if (!isRecording) startListening() else stopAndSpeak()
@@ -95,20 +108,29 @@ class MainActivity : AppCompatActivity() {
         btn.isEnabled = false
 
         val pcmData = audioStream.toByteArray()
-        Thread {
-            val json = cactusTranscribe(modelHandle, null, null, null, null, pcmData)
-            val spoken = JSONObject(json).optString("text", "(No speech detected)").trim()
-            runOnUiThread {
-                statusText.text = spoken
-                btn.text = "Start Listening"
-                btn.isEnabled = true
-                tts.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "tts_id")
+        activityScope.launch {
+            val spoken = try {
+                withContext(Dispatchers.IO) {
+                    val result = stt.transcribe(
+                        params = CactusTranscriptionParams(),
+                        audioBuffer = pcmData
+                    )
+                    result?.text?.trim().takeUnless { it.isNullOrEmpty() } ?: "(No speech detected)"
+                }
+            } catch (e: Exception) {
+                "Error: ${e.message}"
             }
-        }.start()
+
+            statusText.text = spoken
+            btn.text = "Start Listening"
+            btn.isEnabled = true
+            tts.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "tts_id")
+        }
     }
 
     override fun onDestroy() {
-        if (modelHandle != 0L) cactusDestroy(modelHandle)
+        activityScope.cancel()
+        stt.reset()
         tts.shutdown()
         super.onDestroy()
     }
