@@ -23,6 +23,7 @@ jobs:
           cd /tmp/cactus
           source ./setup
           cactus download android-arm64
+          cat ./android-arm64/cactus.h
           find /tmp/cactus ~/.cache/cactus -maxdepth 4 2>/dev/null || true
 
       - name: Setup Gradle & Build APK
