@@ -40,19 +40,6 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Add this as the VERY FIRST line inside onCreate(), right after super.onCreate(savedInstanceState):
-Thread.setDefaultUncaughtExceptionHandler { _, throwable ->
-    val errorText = android.util.Log.getStackTraceString(throwable)
-    runOnUiThread {
-        setContentView(TextView(this).apply {
-            text = errorText
-            textSize = 12f
-            setPadding(32, 32, 32, 32)
-        })
-    }
-}
-
-        
         btn = Button(this).apply { text = "Loading Whistle..."; isEnabled = false }
         statusText = TextView(this).apply { text = "Initializing model..."; textSize = 20f; setPadding(0, 40, 0, 0) }
         val layout = LinearLayout(this).apply {
@@ -67,23 +54,33 @@ Thread.setDefaultUncaughtExceptionHandler { _, throwable ->
         ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 1)
         tts = TextToSpeech(this) { if (it == TextToSpeech.SUCCESS) tts.language = Locale.US }
 
+        CactusContextInitializer.initialize(this)
+
         activityScope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    CactusContextInitializer.initialize(this@MainActivity)
-                    val modelFile = File(filesDir, "whistle.cact")
-                    if (!modelFile.exists()) {
+                    // Place whistle.cact in Cactus's local models directory so it never triggers a download
+                    val modelsDir = File(filesDir, "models").apply { mkdirs() }
+                    val whistleDir = File(modelsDir, "whistle").apply { mkdirs() }
+                    val targetFile1 = File(modelsDir, "whistle.cact")
+                    val targetFile2 = File(whistleDir, "whistle.cact")
+
+                    if (!targetFile1.exists() || targetFile1.length() == 0L) {
                         assets.open("whistle.cact").use { input ->
-                            modelFile.outputStream().use { output -> input.copyTo(output) }
+                            targetFile1.outputStream().use { output -> input.copyTo(output) }
                         }
                     }
-                    stt.initializeModel(CactusInitParams(model = modelFile.absolutePath))
+                    if (!targetFile2.exists() || targetFile2.length() == 0L) {
+                        targetFile1.copyTo(targetFile2, overwrite = true)
+                    }
+
+                    stt.initializeModel(CactusInitParams(model = "whistle"))
                 }
                 btn.text = "Start Listening"
                 btn.isEnabled = true
                 statusText.text = "Tap button & speak"
             } catch (e: Exception) {
-                statusText.text = "Init failed: ${e.message}"
+                statusText.text = android.util.Log.getStackTraceString(e)
             }
         }
 
