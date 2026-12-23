@@ -13,16 +13,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
-import com.cactus.CactusContextInitializer
-import com.cactus.CactusInitParams
-import com.cactus.CactusSTT
-import com.cactus.CactusTranscriptionParams
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import com.cactus.*
+import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Locale
@@ -31,8 +23,7 @@ class MainActivity : AppCompatActivity() {
     private var isRecording = false
     private var recorder: AudioRecord? = null
     private var audioStream = ByteArrayOutputStream()
-    private val stt = CactusSTT()
-    private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var modelHandle: Long = 0L
     private lateinit var tts: TextToSpeech
     private lateinit var statusText: TextView
     private lateinit var btn: Button
@@ -54,35 +45,28 @@ class MainActivity : AppCompatActivity() {
         ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 1)
         tts = TextToSpeech(this) { if (it == TextToSpeech.SUCCESS) tts.language = Locale.US }
 
-        CactusContextInitializer.initialize(this)
-
-        activityScope.launch {
+        Thread {
             try {
-                withContext(Dispatchers.IO) {
-                    // Place whistle.cact in Cactus's local models directory so it never triggers a download
-                    val modelsDir = File(filesDir, "models").apply { mkdirs() }
-                    val whistleDir = File(modelsDir, "whistle").apply { mkdirs() }
-                    val targetFile1 = File(modelsDir, "whistle.cact")
-                    val targetFile2 = File(whistleDir, "whistle.cact")
-
-                    if (!targetFile1.exists() || targetFile1.length() == 0L) {
-                        assets.open("whistle.cact").use { input ->
-                            targetFile1.outputStream().use { output -> input.copyTo(output) }
-                        }
+                val modelFile = File(filesDir, "whistle.cact")
+                if (!modelFile.exists() || modelFile.length() < 1_000_000L) {
+                    assets.open("whistle.cact").use { input ->
+                        modelFile.outputStream().use { output -> input.copyTo(output) }
                     }
-                    if (!targetFile2.exists() || targetFile2.length() == 0L) {
-                        targetFile1.copyTo(targetFile2, overwrite = true)
-                    }
-
-                    stt.initializeModel(CactusInitParams(model = "whistle"))
                 }
-                btn.text = "Start Listening"
-                btn.isEnabled = true
-                statusText.text = "Tap button & speak"
+                modelHandle = cactusInit(modelFile.absolutePath, null, false)
+                runOnUiThread {
+                    if (modelHandle != 0L) {
+                        btn.text = "Start Listening"
+                        btn.isEnabled = true
+                        statusText.text = "Tap button & speak"
+                    } else {
+                        statusText.text = "Failed to load whistle.cact"
+                    }
+                }
             } catch (e: Exception) {
-                statusText.text = android.util.Log.getStackTraceString(e)
+                runOnUiThread { statusText.text = "Error: ${e.message}" }
             }
-        }
+        }.start()
 
         btn.setOnClickListener {
             if (!isRecording) startListening() else stopAndSpeak()
@@ -118,29 +102,20 @@ class MainActivity : AppCompatActivity() {
         btn.isEnabled = false
 
         val pcmData = audioStream.toByteArray()
-        activityScope.launch {
-            val spoken = try {
-                withContext(Dispatchers.IO) {
-                    val result = stt.transcribe(
-                        params = CactusTranscriptionParams(),
-                        audioBuffer = pcmData
-                    )
-                    result?.text?.trim().takeUnless { it.isNullOrEmpty() } ?: "(No speech detected)"
-                }
-            } catch (e: Exception) {
-                "Error: ${e.message}"
+        Thread {
+            val json = cactusTranscribe(modelHandle, null, null, null, null, pcmData)
+            val spoken = JSONObject(json).optString("text", "(No speech detected)").trim()
+            runOnUiThread {
+                statusText.text = spoken
+                btn.text = "Start Listening"
+                btn.isEnabled = true
+                tts.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "tts_id")
             }
-
-            statusText.text = spoken
-            btn.text = "Start Listening"
-            btn.isEnabled = true
-            tts.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "tts_id")
-        }
+        }.start()
     }
 
     override fun onDestroy() {
-        activityScope.cancel()
-        stt.reset()
+        if (modelHandle != 0L) cactusDestroy(modelHandle)
         tts.shutdown()
         super.onDestroy()
     }
