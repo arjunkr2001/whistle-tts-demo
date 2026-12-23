@@ -57,14 +57,14 @@ class MainActivity : AppCompatActivity() {
         Thread {
             try {
                 val modelBytes = assets.open("whistle.cact").use { it.readBytes() }
-                val loadedMask = nativeLoad(modelBytes)
+                val loadResult = nativeLoad(modelBytes)
                 runOnUiThread {
-                    if (loadedMask > 0) {
+                    if (loadResult >= 0) {
                         btn.text = "Start Listening"
                         btn.isEnabled = true
                         statusText.text = "Tap button & speak"
                     } else {
-                        statusText.text = "Load failed (${modelBytes.size}B): ${nativeLastError()}"
+                        statusText.text = "Load failed (code $loadResult): ${nativeLastError()}"
                     }
                 }
             } catch (e: Exception) {
