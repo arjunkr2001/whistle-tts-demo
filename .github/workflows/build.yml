@@ -17,14 +17,56 @@ jobs:
           curl -fL -o app/src/main/assets/whistle.cact https://huggingface.co/Cactus-Compute/whistle/resolve/main/whistle.cact
           ls -lh app/src/main/assets/whistle.cact
 
-      - name: Fetch Cactus Android Engine
+      - name: Fetch & Build Cactus Android JNI Library
         run: |
           git clone --depth 1 https://github.com/cactus-compute/cactus /tmp/cactus
           cd /tmp/cactus
           source ./setup
           cactus download android-arm64
-          cat ./android-arm64/cactus.h
-          find /tmp/cactus ~/.cache/cactus -maxdepth 4 2>/dev/null || true
+
+          cat << 'EOF' > /tmp/whistle_jni.cpp
+          #include <jni.h>
+          #include <string>
+          #include <vector>
+          #include "cactus.h"
+
+          extern "C" JNIEXPORT jint JNICALL
+          Java_com_example_whistledemo_MainActivity_nativeLoad(JNIEnv* env, jobject, jbyteArray data) {
+              jsize len = env->GetArrayLength(data);
+              jbyte* ptr = env->GetByteArrayElements(data, nullptr);
+              int res = cactus_load(reinterpret_cast<const unsigned char*>(ptr), static_cast<unsigned long long>(len));
+              env->ReleaseByteArrayElements(data, ptr, JNI_ABORT);
+              return res;
+          }
+
+          extern "C" JNIEXPORT jstring JNICALL
+          Java_com_example_whistledemo_MainActivity_nativeLastError(JNIEnv* env, jobject) {
+              const char* err = cactus_last_error();
+              return env->NewStringUTF(err ? err : "Unknown error");
+          }
+
+          extern "C" JNIEXPORT jstring JNICALL
+          Java_com_example_whistledemo_MainActivity_nativeTranscribe(JNIEnv* env, jobject, jfloatArray pcm) {
+              jsize samples = env->GetArrayLength(pcm);
+              jfloat* ptr = env->GetFloatArrayElements(pcm, nullptr);
+              std::vector<char> out(16384, 0);
+              int rc = cactus_transcribe(ptr, samples, "en", nullptr, 0, out.data(), static_cast<int>(out.size()));
+              env->ReleaseFloatArrayElements(pcm, ptr, JNI_ABORT);
+              if (rc < 0) {
+                  const char* err = cactus_last_error();
+                  return env->NewStringUTF(err ? err : "Transcription error");
+              }
+              return env->NewStringUTF(out.data());
+          }
+          EOF
+
+          NDK_BIN=$(find "$ANDROID_HOME/ndk" -maxdepth 4 -name "aarch64-linux-android26-clang++" | head -n 1)
+          mkdir -p "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a"
+          "$NDK_BIN" -O3 -shared -fPIC -I/tmp/cactus/android-arm64 /tmp/whistle_jni.cpp \
+            -Wl,--whole-archive /tmp/cactus/android-arm64/libcactus.a -Wl,--no-whole-archive \
+            -llog -lm -ldl -static-libstdc++ \
+            -o "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libwhistle_jni.so"
+          ls -lh "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libwhistle_jni.so"
 
       - name: Setup Gradle & Build APK
         uses: gradle/actions/setup-gradle@v4
