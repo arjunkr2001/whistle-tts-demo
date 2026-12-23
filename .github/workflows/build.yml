@@ -17,16 +17,13 @@ jobs:
           curl -fL -o app/src/main/assets/whistle.cact https://huggingface.co/Cactus-Compute/whistle/resolve/main/whistle.cact
           ls -lh app/src/main/assets/whistle.cact
 
-      - name: Build Cactus Android Native Engine
+      - name: Fetch Cactus Android Engine
         run: |
           git clone --depth 1 https://github.com/cactus-compute/cactus /tmp/cactus
           cd /tmp/cactus
           source ./setup
-          cactus build --android
-          mkdir -p "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a"
-          mkdir -p "$GITHUB_WORKSPACE/app/src/main/java/com/cactus"
-          cp android/libcactus.so "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/"
-          find /tmp/cactus -name "Cactus.kt" -exec cp {} "$GITHUB_WORKSPACE/app/src/main/java/com/cactus/" \;
+          cactus download android-arm64
+          find /tmp/cactus ~/.cache/cactus -maxdepth 4 2>/dev/null || true
 
       - name: Setup Gradle & Build APK
         uses: gradle/actions/setup-gradle@v4
