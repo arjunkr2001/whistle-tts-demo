@@ -19,7 +19,7 @@ jobs:
 
       - name: Fetch & Build Cactus Android JNI Library
         run: |
-          git clone --depth 1 https://github.com /tmp/cactus
+          git clone --depth 1 https://github.com/cactus-compute/cactus.git /tmp/cactus
           cd /tmp/cactus
           source ./setup
           cactus download android-arm64
