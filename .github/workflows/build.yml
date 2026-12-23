@@ -1,0 +1,24 @@
+name: Build Whistle APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - name: Download Whistle Model
+        run: |
+          mkdir -p app/src/main/assets
+          curl -L -o app/src/main/assets/whistle.cact https://huggingface.co/Cactus-Compute/whistle/blob/main/whistle.cact
+      - name: Setup Gradle & Build APK
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: whistle-demo-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
