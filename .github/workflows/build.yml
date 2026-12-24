@@ -82,20 +82,22 @@ jobs:
 
       - run: gradle assembleDebug
 
-      - name: Rename APK for Release
-        run: cp app/build/outputs/apk/debug/app-debug.apk whistle-tts-demo-v1.0.0.apk
+      - name: Rename APK
+        run: |
+          VERSION="${GITHUB_REF_NAME:-dev}"
+          cp app/build/outputs/apk/debug/app-debug.apk "whistle-tts-demo-${VERSION}.apk"
 
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v4
         with:
           name: whistle-demo-apk
-          path: whistle-tts-demo-v1.0.0.apk
+          path: whistle-tts-demo-*.apk
 
       - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: Whistle TTS Demo v1.0.0
           body: Offline Android speech-to-text & TTS demo powered by Cactus Compute Whistle (`whistle.cact`).
-          files: whistle-tts-demo-v1.0.0.apk
+          files: whistle-tts-demo-*.apk
+
 
