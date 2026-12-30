@@ -54,12 +54,25 @@ jobs:
           }
 
           extern "C" JNIEXPORT jstring JNICALL
-          Java_com_arjunkr_whistledemo_MainActivity_nativeTranscribe(JNIEnv* env, jobject, jfloatArray pcm) {
+          Java_com_arjunkr_whistledemo_MainActivity_nativeTranscribe(
+                  JNIEnv* env,
+                  jobject,
+                  jfloatArray pcm,
+                  jstring jKeywords) {
               jsize samples = env->GetArrayLength(pcm);
               jfloat* ptr = env->GetFloatArrayElements(pcm, nullptr);
+
+              const char* rawKeywords = jKeywords ? env->GetStringUTFChars(jKeywords, nullptr) : nullptr;
+              const char* keywordsArg = (rawKeywords && rawKeywords[0] != '\0') ? rawKeywords : nullptr;
+
               std::vector<char> out(16384, 0);
-              int rc = cactus_transcribe(ptr, samples, "en", nullptr, 0, out.data(), static_cast<int>(out.size()));
+              int rc = cactus_transcribe(ptr, samples, "en", keywordsArg, 0, out.data(), static_cast<int>(out.size()));
+
+              if (rawKeywords) {
+                  env->ReleaseStringUTFChars(jKeywords, rawKeywords);
+              }
               env->ReleaseFloatArrayElements(pcm, ptr, JNI_ABORT);
+
               if (rc < 0) {
                   const char* err = cactus_last_error();
                   return env->NewStringUTF(err ? err : "Transcription error");
@@ -98,4 +111,3 @@ jobs:
           name: Whistle TTS Demo v1.0.0
           body: Offline Android speech-to-text & TTS demo powered by Cactus Compute Whistle (`whistle.cact`).
           files: whistle-tts-demo-v1.0.0.apk
-

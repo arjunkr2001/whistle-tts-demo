@@ -8,7 +8,9 @@ import android.media.MediaRecorder
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.view.Gravity
+import android.view.ViewGroup
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
@@ -28,24 +30,45 @@ class MainActivity : AppCompatActivity() {
 
     private external fun nativeLoad(data: ByteArray): Int
     private external fun nativeLastError(): String
-    private external fun nativeTranscribe(pcm: FloatArray): String
+    private external fun nativeTranscribe(pcm: FloatArray, keywords: String): String
 
     private var isRecording = false
     private var recorder: AudioRecord? = null
     private var audioStream = ByteArrayOutputStream()
     private lateinit var tts: TextToSpeech
+    private lateinit var keywordInput: EditText
     private lateinit var statusText: TextView
     private lateinit var btn: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        btn = Button(this).apply { text = "Loading Whistle..."; isEnabled = false }
-        statusText = TextView(this).apply { text = "Initializing model..."; textSize = 20f; setPadding(0, 40, 0, 0) }
+        keywordInput = EditText(this).apply {
+            hint = "[Optional] Keywords (e.g. Acsia, Rider, Banana)"
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = 32
+            }
+        }
+
+        btn = Button(this).apply {
+            text = "Loading Whistle..."
+            isEnabled = false
+        }
+
+        statusText = TextView(this).apply {
+            text = "Initializing model..."
+            textSize = 20f
+            setPadding(0, 40, 0, 0)
+        }
+
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(48, 48, 48, 48)
+            addView(keywordInput)
             addView(btn)
             addView(statusText)
         }
@@ -105,12 +128,18 @@ class MainActivity : AppCompatActivity() {
         btn.text = "Transcribing..."
         btn.isEnabled = false
 
+        val formattedKeywords = keywordInput.text.toString()
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString("\n")
+
         val pcmBytes = audioStream.toByteArray()
         Thread {
             val shortBuf = ByteBuffer.wrap(pcmBytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
             val floatPcm = FloatArray(shortBuf.remaining()) { shortBuf.get() / 32768.0f }
 
-            val rawResult = nativeTranscribe(floatPcm).trim()
+            val rawResult = nativeTranscribe(floatPcm, formattedKeywords).trim()
             val spoken = if (rawResult.startsWith("{")) {
                 JSONObject(rawResult).optString("text", rawResult).trim()
             } else {
